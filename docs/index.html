@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartCam Kids — Belajar Matematika & Bahasa Indonesia dengan AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon" id="brandIcon">🧮</span>
+        <div>
+          <h1>SmartCam Kids</h1>
+          <p class="subtitle">Matematika & Bahasa Indonesia • AI Browser</p>
+        </div>
+      </div>
+
+      <div class="subject-selector" role="group" aria-label="Pilih Mata Pelajaran">
+        <button class="subject-btn active" data-subject="math">🧮 Matematika</button>
+        <button class="subject-btn" data-subject="id">🔤 Bahasa Indonesia</button>
+      </div>
+
+      <div class="level-selector" role="group" aria-label="Pilih Level">
+        <button class="level-btn active" data-level="tk">🌟 TK</button>
+        <button class="level-btn" data-level="sd1">🚀 SD 1</button>
+        <button class="level-btn" data-level="sd23">🏆 SD 2–3</button>
+      </div>
+
+      <div class="header-right">
+        <div class="stat-pill score-pill" title="Total Bintang">
+          <span>⭐</span>
+          <strong id="scoreVal">0</strong>
+        </div>
+        <div class="stat-pill streak-pill" title="Streak Benar Beruntun">
+          <span>🔥</span>
+          <strong id="streakVal">0</strong>
+        </div>
+        <button id="soundToggle" class="icon-btn" title="Aktifkan/Matikan Suara">🔊</button>
+        <div id="statusBadge" class="status-badge status-idle">⚪ Siap</div>
+      </div>
+    </header>
+
+    <!-- Mode Tabs (dynamically updated by subject) -->
+    <nav class="mode-tabs" id="modeTabs" role="tablist"></nav>
+
+    <!-- Main Content -->
+    <main class="workspace">
+      <!-- Camera Stage -->
+      <section class="stage-card">
+        <div class="camera-wrap" id="cameraWrap">
+          <video id="webcam" autoplay playsinline muted></video>
+          <canvas id="overlay"></canvas>
+
+          <!-- Floating Feedback Banner -->
+          <div id="feedbackBanner" class="feedback-banner hidden">
+            🎉 Hebat! Benar!
+          </div>
+
+          <!-- Start Camera Overlay -->
+          <div id="startOverlay" class="start-overlay">
+            <div class="start-card">
+              <div class="start-emoji">📷✨</div>
+              <h2>Ayo Mulai Belajar!</h2>
+              <p>Semua AI berjalan langsung di browser perangkatmu (100% privat, tanpa kirim video ke server).</p>
+              <button id="startCamBtn" class="primary-btn">
+                🎥 Nyalakan Kamera
+              </button>
+              <p id="camError" class="cam-error hidden"></p>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage-footer">
+          <span id="tipText">💡 Tips: Acungkan 1 atau 2 tangan ke kamera dengan pencahayaan cukup!</span>
+          <div class="footer-btns">
+            <button id="clearTraceBtn" class="ghost-btn ghost-blue hidden">🧹 Hapus Tinta</button>
+            <button id="stopCamBtn" class="ghost-btn hidden">⏹️ Matikan Kamera</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Side Panel: Question + Live Vision Telemetry -->
+      <aside class="side-panel">
+        <!-- Question Card -->
+        <div class="card question-card" id="questionCard">
+          <div class="card-header">
+            <span class="badge-mode" id="modeLabel">🖐️ Jawab Jari</span>
+            <div class="card-actions">
+              <button id="speakBtn" class="mini-btn" title="Bacakan Soal">🔊</button>
+              <button id="nextBtn" class="mini-btn" title="Ganti Soal">⏭️ Soal Baru</button>
+            </div>
+          </div>
+
+          <div class="question-visual" id="questionVisual">🍎🍎 + 🍎</div>
+          <div class="question-text" id="questionText">2 + 1 = ?</div>
+          <p class="question-hint" id="questionHint">Acungkan jumlah jari yang benar ke kamera!</p>
+
+          <!-- Hold Progress Bar -->
+          <div class="hold-wrap" id="holdWrap">
+            <div class="hold-label">
+              <span id="holdStatus">Menunggu jawaban...</span>
+              <span id="holdPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="holdBar"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Detection Card -->
+        <div class="card telemetry-card">
+          <h3>🤖 Deteksi AI Browser</h3>
+
+          <div class="telemetry-grid">
+            <div class="metric-box finger-box">
+              <span class="metric-icon">🖐️</span>
+              <div>
+                <div class="metric-label">Total Jari</div>
+                <div class="metric-value" id="fingerCount">0</div>
+              </div>
+            </div>
+            <div class="metric-box object-box">
+              <span class="metric-icon">📦</span>
+              <div>
+                <div class="metric-label">Total Benda</div>
+                <div class="metric-value" id="objectCount">0</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hybrid Math Helper (shown in objects mode) -->
+          <div id="hybridBar" class="hybrid-bar hidden">
+            <span>📦 <strong id="hybObj">0</strong> Benda</span>
+            <span>+</span>
+            <span>🖐️ <strong id="hybFin">0</strong> Jari</span>
+            <span>=</span>
+            <span class="hyb-total" id="hybTotal">0</span>
+          </div>
+
+          <div class="detected-list-wrap">
+            <div class="detected-title">Benda Terdeteksi (MediaPipe ObjectDetector):</div>
+            <div id="detectedChips" class="chips">
+              <span class="chip chip-empty">Belum ada benda terdeteksi</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="./questions.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
