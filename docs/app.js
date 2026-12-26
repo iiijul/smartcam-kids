@@ -5,6 +5,7 @@ import {
   ObjectDetector,
   PoseLandmarker,
 } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+import { createArcade3D } from './arcade3d.js';
 
 const HAND_CONNECTIONS = [
   [0, 1], [1, 2], [2, 3], [3, 4],
@@ -31,7 +32,7 @@ const SUBJECT_MODES = {
     { id: 'id_trace', emoji: '✍️', label: 'Tulis di Udara' },
   ],
   move: [
-    { id: 'move_runner', emoji: '🏃‍♂️', label: 'Lari, Lompat & Menunduk' },
+    { id: 'move_runner', emoji: '🏙️', label: 'Subway 3D Arcade' },
   ],
 };
 
@@ -159,10 +160,10 @@ async function ensureModelsLoaded() {
         delegate: 'GPU',
       },
       runningMode: 'VIDEO',
-      numPoses: 1,
-      minPoseDetectionConfidence: 0.5,
-      minPosePresenceConfidence: 0.5,
-      minTrackingConfidence: 0.5,
+      numPoses: 2,
+      minPoseDetectionConfidence: 0.45,
+      minPosePresenceConfidence: 0.45,
+      minTrackingConfidence: 0.45,
     }),
   ]);
 
@@ -242,16 +243,21 @@ function runClientVision(nowMs) {
   const handsOut = [];
   let totalFingers = 0;
   let poseOut = null;
+  let posesOut = [];
 
   const isPoseMode = state.mode === 'move_runner';
 
   if (isPoseMode && poseLandmarker) {
     try {
       const poseRes = poseLandmarker.detectForVideo(video, nowMs);
-      if (poseRes && poseRes.landmarks && poseRes.landmarks[0]) {
-        poseOut = {
-          landmarks: poseRes.landmarks[0].map((lm) => [1.0 - lm.x, lm.y, lm.visibility ?? 1.0]),
-        };
+      if (poseRes && poseRes.landmarks && poseRes.landmarks.length > 0) {
+        posesOut = poseRes.landmarks.map((lmList) => {
+          const lms = lmList.map((lm) => [1.0 - lm.x, lm.y, lm.visibility ?? 1.0]);
+          const cx = lms.length > 12 ? (lms[11][0] + lms[12][0]) / 2 : 0.5;
+          return { landmarks: lms, center_x: cx };
+        });
+        posesOut.sort((a, b) => a.center_x - b.center_x);
+        poseOut = posesOut[0] || null;
       }
     } catch (_) {}
   }
@@ -319,6 +325,7 @@ function runClientVision(nowMs) {
     object_counts: objectCounts,
     total_objects: objectsOut.length,
     pose: poseOut,
+    poses: posesOut,
     latency_ms: latency,
   };
   statusBadge.textContent = `🟢 AI Browser • ${latency}ms`;
@@ -365,10 +372,14 @@ const modeTabsEl = document.getElementById('modeTabs');
 const startOverlay = document.getElementById('startOverlay');
 const startCamBtn = document.getElementById('startCamBtn');
 const cameraWrap = document.getElementById('cameraWrap');
+const arcade3dCanvas = document.getElementById('arcade3dCanvas');
+const arcadeHudCanvas = document.getElementById('arcadeHudCanvas');
+const arcadeHudCtx = arcadeHudCanvas ? arcadeHudCanvas.getContext('2d') : null;
 const stopCamBtn = document.getElementById('stopCamBtn');
 const clearTraceBtn = document.getElementById('clearTraceBtn');
 const recalibBtn = document.getElementById('recalibBtn');
 const runnerStartBtn = document.getElementById('runnerStartBtn');
+const playerToggleBtn = document.getElementById('playerToggleBtn');
 const fullscreenBtn = document.getElementById('fullscreenBtn');
 const fsQuestion = document.getElementById('fsQuestion');
 const fsActionBtn = document.getElementById('fsActionBtn');
@@ -549,6 +560,11 @@ function generateQuestion() {
   clearTraceBtn.classList.add('hidden');
   recalibBtn.classList.add('hidden');
   if (runnerStartBtn) runnerStartBtn.classList.add('hidden');
+  if (playerToggleBtn) playerToggleBtn.classList.add('hidden');
+  if (arcade3dCanvas) arcade3dCanvas.classList.add('hidden');
+  if (arcadeHudCanvas) arcadeHudCanvas.classList.add('hidden');
+  cameraWrap.classList.remove('pip-mode');
+  if (arcade3d) arcade3d.stopBGM();
   updateHoldUI(0, 'Menunggu jawaban...');
 
   if (state.mode === 'move_runner') {
@@ -556,15 +572,23 @@ function generateQuestion() {
     holdWrap.classList.remove('hidden');
     recalibBtn.classList.remove('hidden');
     if (runnerStartBtn) runnerStartBtn.classList.remove('hidden');
-    modeLabel.textContent = '🏃‍♂️ Lari, Lompat & Menunduk';
+    if (playerToggleBtn) playerToggleBtn.classList.remove('hidden');
+    if (arcade3d && arcade3dCanvas && arcadeHudCanvas) {
+      arcade3dCanvas.classList.remove('hidden');
+      arcadeHudCanvas.classList.remove('hidden');
+      cameraWrap.classList.add('pip-mode');
+      arcade3d.reset(state.level, false);
+    } else {
+      runner.reset(state.level, false);
+    }
+    modeLabel.textContent = '🏙️ Subway 3D Arcade';
     questionVisual.textContent = '🚧 Lompat  •  ⬇️ Menunduk  •  🚂 Geser';
     questionText.textContent = '🙌 Siap Mulai!';
     questionHint.textContent = 'Berdiri 1,5m di depan kamera, lalu ANGKAT KEDUA TANGAN atau klik ▶️ Mulai Main!';
-    tipText.textContent = '💡 Ambil Magnet 🧲, Perisai 🛡️, & 2× Skor ⚡! Lari di tempat untuk Turbo!';
-    runner.reset(state.level, false);
+    tipText.textContent = '💡 Bisa 1 atau 2 pemain bersama! Klik 👤 1 Pemain untuk pindah ke 👥 2 Pemain.';
     state.question = {
       type: 'move_runner',
-      spoken: 'Ayo main lari, lompat, dan menunduk! Berdiri di depan kamera, lalu angkat kedua tangan untuk mulai!',
+      spoken: 'Ayo main Subway 3D Arcade! Berdiri di depan kamera, lalu angkat kedua tangan untuk mulai!',
     };
     return;
   }
@@ -1039,8 +1063,50 @@ function renderLoop(now) {
 
   const v = state.lastVision;
 
-  // Obstacle Runner Full-Body Mode
+  // Obstacle Runner Full-Body Mode (Full 3D Subway Arcade + PiP Skeleton!)
   if (state.mode === 'move_runner') {
+    const posesList = v.poses && v.poses.length ? v.poses : (v.pose ? [v.pose] : []);
+    if (arcade3d && arcade3dCanvas && arcadeHudCanvas) {
+      const stageRect = cameraWrap.getBoundingClientRect();
+      const sw = Math.max(320, Math.round(stageRect.width));
+      const sh = Math.max(200, Math.round(stageRect.height));
+      if (arcadeHudCanvas.width !== sw || arcadeHudCanvas.height !== sh) {
+        arcadeHudCanvas.width = sw;
+        arcadeHudCanvas.height = sh;
+      }
+      const hud = arcade3d.update(posesList, now);
+      arcade3d.render(arcadeHudCtx, sw, sh, now);
+      // Draw mini pose skeletons in the PiP camera overlay
+      const pipColors = ['#38bdf8', '#f472b6'];
+      const pipConns = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24]];
+      posesList.forEach((p, idx) => {
+        const lms = p.landmarks;
+        if (!lms || lms.length < 25) return;
+        ctx.strokeStyle = pipColors[idx % 2];
+        ctx.lineWidth = 3;
+        for (const [a, b] of pipConns) {
+          ctx.beginPath();
+          ctx.moveTo(lms[a][0] * W, lms[a][1] * H);
+          ctx.lineTo(lms[b][0] * W, lms[b][1] * H);
+          ctx.stroke();
+        }
+      });
+      questionText.textContent = hud.stance;
+      questionHint.textContent = hud.cue;
+      if (fsActionBtn) {
+        fsActionBtn.textContent = (hud.phase === 'ready' || hud.phase === 'gameover') ? '▶️ Mulai Main' : '🔄 Reset';
+      }
+      const barVal = hud.phase === 'ready' ? hud.startPct : hud.phase === 'gameover' ? hud.restartPct : hud.runEnergy;
+      const barLbl =
+        hud.phase === 'ready'
+          ? '🙌 Angkat kedua tangan (atau klik Mulai Main)...'
+          : hud.phase === 'gameover'
+            ? '🙌 Angkat kedua tangan untuk main lagi...'
+            : `🔥 Turbo: ${hud.runEnergy}%  •  🪙 ${hud.coins}  •  🦘 ${hud.jumps}`;
+      updateHoldUI(barVal, barLbl);
+      return;
+    }
+
     const hud = runner.update(v.pose, now);
     runner.render(ctx, W, H, v.pose, now);
     questionText.textContent = hud.stance;
@@ -1324,7 +1390,8 @@ clearTraceBtn.addEventListener('click', () => {
 
 recalibBtn.addEventListener('click', () => {
   if (state.mode === 'move_runner') {
-    runner.reset(state.level, false);
+    if (arcade3d) arcade3d.reset(state.level, false);
+    else runner.reset(state.level, false);
     speakID('Kembali ke posisi siap! Angkat kedua tangan untuk mulai!');
   }
 });
@@ -1333,14 +1400,26 @@ if (runnerStartBtn) {
   runnerStartBtn.addEventListener('click', () => {
     if (state.mode === 'move_runner') {
       ensureAudio();
-      runner.startNow();
+      if (arcade3d) arcade3d.startNow();
+      else runner.startNow();
     }
+  });
+}
+
+if (playerToggleBtn) {
+  playerToggleBtn.addEventListener('click', () => {
+    if (!arcade3d) return;
+    const nextCount = arcade3d.getHudState().playerCount === 1 ? 2 : 1;
+    arcade3d.setPlayerCount(nextCount);
+    playerToggleBtn.textContent = nextCount === 2 ? '👥 2 Pemain' : '👤 1 Pemain';
+    speakID(nextCount === 2 ? 'Mode dua pemain aktif! Berdiri berdampingan di depan kamera ya!' : 'Mode satu pemain aktif!');
   });
 }
 
 soundToggle.addEventListener('click', () => {
   state.soundOn = !state.soundOn;
   soundToggle.textContent = state.soundOn ? '🔊' : '🔇';
+  if (arcade3d) arcade3d.setMuted(!state.soundOn);
 });
 
 speakBtn.addEventListener('click', () => {
@@ -1375,8 +1454,7 @@ document.querySelectorAll('.level-btn').forEach((btn) => {
   });
 });
 
-// Init Obstacle Runner instance
-const runner = window.SmartCamRunner.createRunner({
+const arcadeCallbacks = {
   speak: (txt) => speakID(txt),
   onBeep: () => playTone(520, 0.12, 'triangle', 0.16, 0),
   onGo: () => {
@@ -1397,7 +1475,15 @@ const runner = window.SmartCamRunner.createRunner({
     streakVal.textContent = '0';
     playWrongSound();
   },
-});
+};
+
+const runner = window.SmartCamRunner.createRunner(arcadeCallbacks);
+let arcade3d = null;
+try {
+  if (arcade3dCanvas) arcade3d = createArcade3D(arcade3dCanvas, arcadeCallbacks);
+} catch (_) {
+  arcade3d = null;
+}
 
 function syncFullscreenHud() {
   if (!fsQuestion || !fsActionBtn) return;
@@ -1443,11 +1529,12 @@ if (fsActionBtn) {
   fsActionBtn.addEventListener('click', () => {
     if (state.mode === 'move_runner') {
       ensureAudio();
-      const hud = runner.getHudState();
+      const active = arcade3d || runner;
+      const hud = active.getHudState();
       if (hud.phase === 'ready' || hud.phase === 'gameover') {
-        runner.startNow();
+        active.startNow();
       } else {
-        runner.reset(state.level, false);
+        active.reset(state.level, false);
       }
     } else {
       generateQuestion();

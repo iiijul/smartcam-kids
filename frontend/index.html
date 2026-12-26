@@ -72,6 +72,8 @@
       <!-- Camera Stage -->
       <section class="stage-card">
         <div class="camera-wrap" id="cameraWrap">
+          <canvas id="arcade3dCanvas" class="arcade3d-canvas hidden"></canvas>
+          <canvas id="arcadeHudCanvas" class="arcade-hud-canvas hidden"></canvas>
           <video id="webcam" autoplay playsinline muted></video>
           <canvas id="overlay"></canvas>
           <canvas id="captureCanvas" hidden></canvas>
@@ -108,6 +110,7 @@
           <span id="tipText">💡 Tips: Acungkan 1 atau 2 tangan ke kamera dengan pencahayaan cukup!</span>
           <div class="footer-btns">
             <button id="runnerStartBtn" class="ghost-btn ghost-green hidden">▶️ Mulai Main</button>
+            <button id="playerToggleBtn" class="ghost-btn ghost-amber hidden">👤 1 Pemain</button>
             <button id="fullscreenBtn" class="ghost-btn ghost-purple">⛶ Layar Penuh</button>
             <button id="recalibBtn" class="ghost-btn ghost-blue hidden">🔄 Reset</button>
             <button id="clearTraceBtn" class="ghost-btn ghost-blue hidden">🧹 Hapus Tinta</button>

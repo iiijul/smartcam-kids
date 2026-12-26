@@ -111,10 +111,10 @@ class VisionEngine:
         if POSE_MODEL_PATH.exists():
             pose_opts = vision.PoseLandmarkerOptions(
                 base_options=mp_python.BaseOptions(model_asset_path=str(POSE_MODEL_PATH)),
-                num_poses=1,
-                min_pose_detection_confidence=0.5,
-                min_pose_presence_confidence=0.5,
-                min_tracking_confidence=0.5,
+                num_poses=2,
+                min_pose_detection_confidence=0.45,
+                min_pose_presence_confidence=0.45,
+                min_tracking_confidence=0.45,
             )
             self.pose_detector = vision.PoseLandmarker.create_from_options(pose_opts)
         self.yolo = YOLO(str(YOLO_MODEL_PATH))
@@ -160,17 +160,19 @@ class VisionEngine:
                     hands_out.append(analyzed)
                     total_fingers += analyzed["fingers"]
 
-        pose_out = None
+        poses_out: List[Dict[str, Any]] = []
         if run_pose and self.pose_detector is not None and mp_image is not None:
             pose_result = self.pose_detector.detect(mp_image)
-            if pose_result.pose_landmarks and len(pose_result.pose_landmarks) > 0:
-                lm_list = pose_result.pose_landmarks[0]
-                pose_out = {
-                    "landmarks": [
+            if pose_result.pose_landmarks:
+                for lm_list in pose_result.pose_landmarks:
+                    lms = [
                         [round(lm.x, 4), round(lm.y, 4), round(getattr(lm, "visibility", 1.0), 2)]
                         for lm in lm_list
                     ]
-                }
+                    center_x = (lms[11][0] + lms[12][0]) / 2.0 if len(lms) > 12 else 0.5
+                    poses_out.append({"landmarks": lms, "center_x": center_x})
+                poses_out.sort(key=lambda p: p["center_x"])
+        pose_out = poses_out[0] if poses_out else None
 
         objects_out: List[Dict[str, Any]] = []
         object_counts: Dict[str, int] = {}
@@ -218,5 +220,6 @@ class VisionEngine:
             "object_counts": object_counts,
             "total_objects": len(objects_out),
             "pose": pose_out,
+            "poses": poses_out,
             "latency_ms": latency_ms,
         }
