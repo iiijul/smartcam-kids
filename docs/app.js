@@ -3,6 +3,7 @@ import {
   FilesetResolver,
   HandLandmarker,
   ObjectDetector,
+  PoseLandmarker,
 } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 
 const HAND_CONNECTIONS = [
@@ -28,6 +29,9 @@ const SUBJECT_MODES = {
     { id: 'id_fingers', emoji: '🖐️', label: 'Hitung Suku Kata' },
     { id: 'id_objects', emoji: '📦', label: 'Benda & Huruf' },
     { id: 'id_trace', emoji: '✍️', label: 'Tulis di Udara' },
+  ],
+  move: [
+    { id: 'move_runner', emoji: '🏃‍♂️', label: 'Lari, Lompat & Menunduk' },
   ],
 };
 
@@ -109,12 +113,13 @@ function drawFromDeck(deckKey, items) {
 // --- Client-Side MediaPipe Models ---
 let handLandmarker = null;
 let objectDetector = null;
+let poseLandmarker = null;
 let modelsLoading = false;
 let lastVideoTime = -1;
 let lastInferTime = 0;
 
 async function ensureModelsLoaded() {
-  if (handLandmarker && objectDetector) return;
+  if (handLandmarker && objectDetector && poseLandmarker) return;
   if (modelsLoading) return;
   modelsLoading = true;
   statusBadge.textContent = '🟡 Memuat AI Browser...';
@@ -124,7 +129,7 @@ async function ensureModelsLoaded() {
     'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
   );
 
-  const [hl, od] = await Promise.all([
+  const [hl, od, pl] = await Promise.all([
     HandLandmarker.createFromOptions(vision, {
       baseOptions: {
         modelAssetPath:
@@ -147,10 +152,23 @@ async function ensureModelsLoaded() {
       scoreThreshold: 0.36,
       maxResults: 8,
     }),
+    PoseLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath:
+          'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+        delegate: 'GPU',
+      },
+      runningMode: 'VIDEO',
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    }),
   ]);
 
   handLandmarker = hl;
   objectDetector = od;
+  poseLandmarker = pl;
   modelsLoading = false;
   statusBadge.textContent = '🟢 AI Browser Siap';
   statusBadge.className = 'status-badge status-live';
@@ -223,21 +241,37 @@ function runClientVision(nowMs) {
   const t0 = performance.now();
   const handsOut = [];
   let totalFingers = 0;
+  let poseOut = null;
 
-  try {
-    const handRes = handLandmarker.detectForVideo(video, nowMs);
-    if (handRes && handRes.landmarks) {
-      handRes.landmarks.forEach((lmList, idx) => {
-        const label =
-          handRes.handedness && handRes.handedness[idx] && handRes.handedness[idx][0]
-            ? handRes.handedness[idx][0].categoryName
-            : 'Hand';
-        const analyzed = analyzeHand(lmList, label);
-        handsOut.push(analyzed);
-        totalFingers += analyzed.fingers;
-      });
-    }
-  } catch (_) {}
+  const isPoseMode = state.mode === 'move_runner';
+
+  if (isPoseMode && poseLandmarker) {
+    try {
+      const poseRes = poseLandmarker.detectForVideo(video, nowMs);
+      if (poseRes && poseRes.landmarks && poseRes.landmarks[0]) {
+        poseOut = {
+          landmarks: poseRes.landmarks[0].map((lm) => [1.0 - lm.x, lm.y, lm.visibility ?? 1.0]),
+        };
+      }
+    } catch (_) {}
+  }
+
+  if (!isPoseMode) {
+    try {
+      const handRes = handLandmarker.detectForVideo(video, nowMs);
+      if (handRes && handRes.landmarks) {
+        handRes.landmarks.forEach((lmList, idx) => {
+          const label =
+            handRes.handedness && handRes.handedness[idx] && handRes.handedness[idx][0]
+              ? handRes.handedness[idx][0].categoryName
+              : 'Hand';
+          const analyzed = analyzeHand(lmList, label);
+          handsOut.push(analyzed);
+          totalFingers += analyzed.fingers;
+        });
+      }
+    } catch (_) {}
+  }
 
   const objectsOut = [];
   const objectCounts = {};
@@ -284,6 +318,7 @@ function runClientVision(nowMs) {
     objects: objectsOut,
     object_counts: objectCounts,
     total_objects: objectsOut.length,
+    pose: poseOut,
     latency_ms: latency,
   };
   statusBadge.textContent = `🟢 AI Browser • ${latency}ms`;
@@ -331,6 +366,7 @@ const startOverlay = document.getElementById('startOverlay');
 const startCamBtn = document.getElementById('startCamBtn');
 const stopCamBtn = document.getElementById('stopCamBtn');
 const clearTraceBtn = document.getElementById('clearTraceBtn');
+const recalibBtn = document.getElementById('recalibBtn');
 const camError = document.getElementById('camError');
 const statusBadge = document.getElementById('statusBadge');
 const feedbackBanner = document.getElementById('feedbackBanner');
@@ -505,7 +541,25 @@ function generateQuestion() {
   state.traceCheckpoints = [];
   state.traceTrail = [];
   clearTraceBtn.classList.add('hidden');
+  recalibBtn.classList.add('hidden');
   updateHoldUI(0, 'Menunggu jawaban...');
+
+  if (state.mode === 'move_runner') {
+    hybridBar.classList.add('hidden');
+    holdWrap.classList.remove('hidden');
+    recalibBtn.classList.remove('hidden');
+    modeLabel.textContent = '🏃‍♂️ Lari, Lompat & Menunduk';
+    questionVisual.textContent = '🪨 Lompat  •  ⚡ Menunduk  •  🌟 Angkat Tangan';
+    questionText.textContent = 'Ayo Bergerak Aktif!';
+    questionHint.textContent = 'Mundur 1.5–2 meter agar badan terlihat, lalu geser kiri/kanan, lompat, dan menunduk!';
+    tipText.textContent = '💡 Lari di tempat untuk mengaktifkan Turbo 2× Bintang! Klik Kalibrasi jika posisi kamera berubah.';
+    runner.reset(state.level, false);
+    state.question = {
+      type: 'move_runner',
+      spoken: 'Ayo main lari, lompat, dan menunduk! Berdiri tegak sebentar di depan kamera ya!',
+    };
+    return;
+  }
 
   if (state.mode === 'explore') {
     state.question = { type: 'explore' };
@@ -977,6 +1031,21 @@ function renderLoop(now) {
 
   const v = state.lastVision;
 
+  // Obstacle Runner Full-Body Mode
+  if (state.mode === 'move_runner') {
+    const hud = runner.update(v.pose, now);
+    runner.render(ctx, W, H, v.pose, now);
+    questionText.textContent = hud.stance;
+    questionHint.textContent = hud.cue;
+    updateHoldUI(
+      hud.phase === 'gameover' ? hud.restartPct : hud.runEnergy,
+      hud.phase === 'gameover'
+        ? '🙌 Angkat kedua tangan untuk main lagi...'
+        : `🔥 Energi Lari Turbo: ${hud.runEnergy}%  •  🦘 ${hud.jumps}  •  🧎 ${hud.ducks}`
+    );
+    return;
+  }
+
   // 1. Object Bounding Boxes
   if (v.objects && v.objects.length > 0) {
     for (const obj of v.objects) {
@@ -1239,6 +1308,13 @@ clearTraceBtn.addEventListener('click', () => {
   state.traceCheckpoints.forEach((c) => { c.hit = false; });
 });
 
+recalibBtn.addEventListener('click', () => {
+  if (state.mode === 'move_runner') {
+    runner.reset(state.level, false);
+    speakID('Kalibrasi ulang! Berdiri tegak sebentar ya!');
+  }
+});
+
 soundToggle.addEventListener('click', () => {
   state.soundOn = !state.soundOn;
   soundToggle.textContent = state.soundOn ? '🔊' : '🔇';
@@ -1258,7 +1334,7 @@ document.querySelectorAll('.subject-btn').forEach((btn) => {
     document.querySelectorAll('.subject-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.subject = btn.dataset.subject;
-    brandIcon.textContent = state.subject === 'math' ? '🧮' : '🔤';
+    brandIcon.textContent = state.subject === 'math' ? '🧮' : state.subject === 'id' ? '🔤' : '🏃‍♂️';
     state.mode = SUBJECT_MODES[state.subject][0].id;
     renderModeTabs();
     generateQuestion();
@@ -1274,6 +1350,25 @@ document.querySelectorAll('.level-btn').forEach((btn) => {
     generateQuestion();
     if (state.question && state.question.spoken) speakID(state.question.spoken);
   });
+});
+
+// Init Obstacle Runner instance
+const runner = window.SmartCamRunner.createRunner({
+  speak: (txt) => speakID(txt),
+  onJump: () => playPopSound(),
+  onScore: (pts) => {
+    state.score += pts;
+    state.streak += 1;
+    scoreVal.textContent = state.score;
+    streakVal.textContent = state.streak;
+    playSuccessSound();
+    spawnConfetti();
+  },
+  onHit: () => {
+    state.streak = 0;
+    streakVal.textContent = '0';
+    playWrongSound();
+  },
 });
 
 // Init

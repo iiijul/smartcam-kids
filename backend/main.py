@@ -56,7 +56,8 @@ async def vision_websocket(websocket: WebSocket) -> None:
 
             jpeg_bytes = base64.b64decode(image_data)
 
-            run_hands = True
+            run_pose = mode == "move_runner"
+            run_hands = not run_pose
             run_objects = mode in ("objects", "explore", "id_objects")
 
             async with _inference_lock:
@@ -65,6 +66,7 @@ async def vision_websocket(websocket: WebSocket) -> None:
                     jpeg_bytes,
                     run_hands,
                     run_objects,
+                    run_pose,
                 )
 
             await websocket.send_json(result)

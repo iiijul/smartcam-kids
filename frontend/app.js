@@ -25,6 +25,9 @@ const SUBJECT_MODES = {
     { id: 'id_objects', emoji: '📦', label: 'Benda & Huruf' },
     { id: 'id_trace', emoji: '✍️', label: 'Tulis di Udara' },
   ],
+  move: [
+    { id: 'move_runner', emoji: '🏃‍♂️', label: 'Lari, Lompat & Menunduk' },
+  ],
 };
 
 // --- Question Banks (loaded from /static/questions.js, >= 50 questions per section) ---
@@ -92,6 +95,7 @@ const startOverlay = document.getElementById('startOverlay');
 const startCamBtn = document.getElementById('startCamBtn');
 const stopCamBtn = document.getElementById('stopCamBtn');
 const clearTraceBtn = document.getElementById('clearTraceBtn');
+const recalibBtn = document.getElementById('recalibBtn');
 const camError = document.getElementById('camError');
 const statusBadge = document.getElementById('statusBadge');
 const feedbackBanner = document.getElementById('feedbackBanner');
@@ -275,7 +279,25 @@ function generateQuestion() {
   state.traceCheckpoints = [];
   state.traceTrail = [];
   clearTraceBtn.classList.add('hidden');
+  recalibBtn.classList.add('hidden');
   updateHoldUI(0, 'Menunggu jawaban...');
+
+  if (state.mode === 'move_runner') {
+    hybridBar.classList.add('hidden');
+    holdWrap.classList.remove('hidden');
+    recalibBtn.classList.remove('hidden');
+    modeLabel.textContent = '🏃‍♂️ Lari, Lompat & Menunduk';
+    questionVisual.textContent = '🪨 Lompat  •  ⚡ Menunduk  •  🌟 Angkat Tangan';
+    questionText.textContent = 'Ayo Bergerak Aktif!';
+    questionHint.textContent = 'Mundur 1.5–2 meter agar badan terlihat, lalu geser kiri/kanan, lompat, dan menunduk!';
+    tipText.textContent = '💡 Lari di tempat untuk mengaktifkan Turbo 2× Bintang! Klik Kalibrasi jika posisi kamera berubah.';
+    runner.reset(state.level, false);
+    state.question = {
+      type: 'move_runner',
+      spoken: 'Ayo main lari, lompat, dan menunduk! Berdiri tegak sebentar di depan kamera ya!',
+    };
+    return;
+  }
 
   // ==================== MATEMATIKA ====================
   if (state.mode === 'explore') {
@@ -779,6 +801,21 @@ function renderOverlay(now) {
 
   const v = state.lastVision;
 
+  // Obstacle Runner Full-Body Mode
+  if (state.mode === 'move_runner') {
+    const hud = runner.update(v.pose, now);
+    runner.render(ctx, W, H, v.pose, now);
+    questionText.textContent = hud.stance;
+    questionHint.textContent = hud.cue;
+    updateHoldUI(
+      hud.phase === 'gameover' ? hud.restartPct : hud.runEnergy,
+      hud.phase === 'gameover'
+        ? '🙌 Angkat kedua tangan untuk main lagi...'
+        : `🔥 Energi Lari Turbo: ${hud.runEnergy}%  •  🦘 ${hud.jumps}  •  🧎 ${hud.ducks}`
+    );
+    return;
+  }
+
   // 1. Draw YOLO Object Bounding Boxes
   if (v.objects && v.objects.length > 0) {
     for (const obj of v.objects) {
@@ -1120,6 +1157,13 @@ clearTraceBtn.addEventListener('click', () => {
   state.traceCheckpoints.forEach((c) => { c.hit = false; });
 });
 
+recalibBtn.addEventListener('click', () => {
+  if (state.mode === 'move_runner') {
+    runner.reset(state.level, false);
+    speakID('Kalibrasi ulang! Berdiri tegak sebentar ya!');
+  }
+});
+
 soundToggle.addEventListener('click', () => {
   state.soundOn = !state.soundOn;
   soundToggle.textContent = state.soundOn ? '🔊' : '🔇';
@@ -1143,7 +1187,7 @@ document.querySelectorAll('.subject-btn').forEach((btn) => {
     document.querySelectorAll('.subject-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.subject = btn.dataset.subject;
-    brandIcon.textContent = state.subject === 'math' ? '🧮' : '🔤';
+    brandIcon.textContent = state.subject === 'math' ? '🧮' : state.subject === 'id' ? '🔤' : '🏃‍♂️';
     state.mode = SUBJECT_MODES[state.subject][0].id;
     renderModeTabs();
     generateQuestion();
@@ -1163,6 +1207,25 @@ document.querySelectorAll('.level-btn').forEach((btn) => {
       speakID(state.question.spoken);
     }
   });
+});
+
+// Init Obstacle Runner instance
+const runner = window.SmartCamRunner.createRunner({
+  speak: (txt) => speakID(txt),
+  onJump: () => playPopSound(),
+  onScore: (pts) => {
+    state.score += pts;
+    state.streak += 1;
+    scoreVal.textContent = state.score;
+    streakVal.textContent = state.streak;
+    playSuccessSound();
+    spawnConfetti();
+  },
+  onHit: () => {
+    state.streak = 0;
+    streakVal.textContent = '0';
+    playWrongSound();
+  },
 });
 
 // Init

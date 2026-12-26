@@ -18,6 +18,7 @@ from backend.objects_id import IGNORED_CLASSES, translate_object
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 HAND_MODEL_PATH = ROOT_DIR / "models" / "hand_landmarker.task"
+POSE_MODEL_PATH = ROOT_DIR / "models" / "pose_landmarker_lite.task"
 YOLO_MODEL_PATH = ROOT_DIR / "models" / "yolov8n.pt"
 
 
@@ -106,6 +107,16 @@ class VisionEngine:
             min_tracking_confidence=0.5,
         )
         self.hand_detector = vision.HandLandmarker.create_from_options(hand_opts)
+        self.pose_detector = None
+        if POSE_MODEL_PATH.exists():
+            pose_opts = vision.PoseLandmarkerOptions(
+                base_options=mp_python.BaseOptions(model_asset_path=str(POSE_MODEL_PATH)),
+                num_poses=1,
+                min_pose_detection_confidence=0.5,
+                min_pose_presence_confidence=0.5,
+                min_tracking_confidence=0.5,
+            )
+            self.pose_detector = vision.PoseLandmarker.create_from_options(pose_opts)
         self.yolo = YOLO(str(YOLO_MODEL_PATH))
 
     def process_frame(
@@ -113,6 +124,7 @@ class VisionEngine:
         jpeg_bytes: bytes,
         run_hands: bool = True,
         run_objects: bool = True,
+        run_pose: bool = False,
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
 
@@ -125,17 +137,18 @@ class VisionEngine:
                 "objects": [],
                 "object_counts": {},
                 "total_objects": 0,
+                "pose": None,
                 "latency_ms": 0.0,
             }
 
         h, w = frame_bgr.shape[:2]
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb) if (run_hands or run_pose) else None
 
         hands_out: List[Dict[str, Any]] = []
         total_fingers = 0
 
-        if run_hands:
-            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
+        if run_hands and mp_image is not None:
             hand_result = self.hand_detector.detect(mp_image)
             if hand_result.hand_landmarks:
                 for idx, lm_list in enumerate(hand_result.hand_landmarks):
@@ -146,6 +159,18 @@ class VisionEngine:
                     analyzed = _analyze_hand(lm_list, label)
                     hands_out.append(analyzed)
                     total_fingers += analyzed["fingers"]
+
+        pose_out = None
+        if run_pose and self.pose_detector is not None and mp_image is not None:
+            pose_result = self.pose_detector.detect(mp_image)
+            if pose_result.pose_landmarks and len(pose_result.pose_landmarks) > 0:
+                lm_list = pose_result.pose_landmarks[0]
+                pose_out = {
+                    "landmarks": [
+                        [round(lm.x, 4), round(lm.y, 4), round(getattr(lm, "visibility", 1.0), 2)]
+                        for lm in lm_list
+                    ]
+                }
 
         objects_out: List[Dict[str, Any]] = []
         object_counts: Dict[str, int] = {}
@@ -192,5 +217,6 @@ class VisionEngine:
             "objects": objects_out,
             "object_counts": object_counts,
             "total_objects": len(objects_out),
+            "pose": pose_out,
             "latency_ms": latency_ms,
         }

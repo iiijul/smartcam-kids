@@ -24,6 +24,7 @@
       <div class="subject-selector" role="group" aria-label="Pilih Mata Pelajaran">
         <button class="subject-btn active" data-subject="math">🧮 Matematika</button>
         <button class="subject-btn" data-subject="id">🔤 Bahasa Indonesia</button>
+        <button class="subject-btn" data-subject="move">🏃‍♂️ Gerak Aktif</button>
       </div>
 
       <div class="level-selector" role="group" aria-label="Pilih Level">
@@ -97,6 +98,7 @@
         <div class="stage-footer">
           <span id="tipText">💡 Tips: Acungkan 1 atau 2 tangan ke kamera dengan pencahayaan cukup!</span>
           <div class="footer-btns">
+            <button id="recalibBtn" class="ghost-btn ghost-blue hidden">🔄 Kalibrasi / Ulang</button>
             <button id="clearTraceBtn" class="ghost-btn ghost-blue hidden">🧹 Hapus Tinta</button>
             <button id="stopCamBtn" class="ghost-btn hidden">⏹️ Matikan Kamera</button>
           </div>
@@ -173,6 +175,7 @@
   </div>
 
   <script src="/static/questions.js"></script>
+  <script src="/static/runner.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
