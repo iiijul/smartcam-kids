@@ -364,9 +364,14 @@ const brandIcon = document.getElementById('brandIcon');
 const modeTabsEl = document.getElementById('modeTabs');
 const startOverlay = document.getElementById('startOverlay');
 const startCamBtn = document.getElementById('startCamBtn');
+const cameraWrap = document.getElementById('cameraWrap');
 const stopCamBtn = document.getElementById('stopCamBtn');
 const clearTraceBtn = document.getElementById('clearTraceBtn');
 const recalibBtn = document.getElementById('recalibBtn');
+const fullscreenBtn = document.getElementById('fullscreenBtn');
+const fsQuestion = document.getElementById('fsQuestion');
+const fsActionBtn = document.getElementById('fsActionBtn');
+const fsExitBtn = document.getElementById('fsExitBtn');
 const camError = document.getElementById('camError');
 const statusBadge = document.getElementById('statusBadge');
 const feedbackBanner = document.getElementById('feedbackBanner');
@@ -1045,6 +1050,7 @@ function renderLoop(now) {
     );
     return;
   }
+  syncFullscreenHud();
 
   // 1. Object Bounding Boxes
   if (v.objects && v.objects.length > 0) {
@@ -1370,6 +1376,58 @@ const runner = window.SmartCamRunner.createRunner({
     playWrongSound();
   },
 });
+
+function syncFullscreenHud() {
+  if (!fsQuestion || !fsActionBtn) return;
+  if (state.mode === 'move_runner') {
+    fsQuestion.classList.add('hidden');
+    fsActionBtn.textContent = '🔄 Kalibrasi / Ulang';
+  } else {
+    fsQuestion.classList.remove('hidden');
+    const vis = (questionVisual.textContent || '').trim();
+    const txt = (questionText.textContent || '').trim();
+    fsQuestion.textContent = vis && vis.length <= 16 ? `${vis}  •  ${txt}` : txt;
+    fsActionBtn.textContent = '⏭️ Soal Baru';
+  }
+}
+
+function isFullscreen() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function toggleFullscreen() {
+  if (!isFullscreen()) {
+    if (cameraWrap.requestFullscreen) cameraWrap.requestFullscreen();
+    else if (cameraWrap.webkitRequestFullscreen) cameraWrap.webkitRequestFullscreen();
+  } else {
+    if (document.exitFullscreen) document.exitFullscreen();
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  }
+}
+
+function updateFullscreenBtn() {
+  if (fullscreenBtn) {
+    fullscreenBtn.textContent = isFullscreen() ? '✕ Keluar Penuh' : '⛶ Layar Penuh';
+  }
+  syncFullscreenHud();
+}
+
+document.addEventListener('fullscreenchange', updateFullscreenBtn);
+document.addEventListener('webkitfullscreenchange', updateFullscreenBtn);
+
+if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
+if (fsExitBtn) fsExitBtn.addEventListener('click', toggleFullscreen);
+if (fsActionBtn) {
+  fsActionBtn.addEventListener('click', () => {
+    if (state.mode === 'move_runner') {
+      runner.reset(state.level, false);
+      speakID('Kalibrasi ulang! Berdiri tegak sebentar ya!');
+    } else {
+      generateQuestion();
+      if (state.question && state.question.spoken) speakID(state.question.spoken);
+    }
+  });
+}
 
 // Init
 renderModeTabs();
