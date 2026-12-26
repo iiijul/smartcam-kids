@@ -387,6 +387,12 @@ h1, h2, h3, .question-text, .metric-value, .mode-tab {
   border-color: #ddd6fe;
 }
 
+.ghost-green {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  border-color: #059669;
+}
+
 /* Fullscreen Mode */
 .camera-wrap:fullscreen,
 .camera-wrap:-webkit-full-screen {

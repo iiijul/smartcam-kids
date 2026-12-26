@@ -368,6 +368,7 @@ const cameraWrap = document.getElementById('cameraWrap');
 const stopCamBtn = document.getElementById('stopCamBtn');
 const clearTraceBtn = document.getElementById('clearTraceBtn');
 const recalibBtn = document.getElementById('recalibBtn');
+const runnerStartBtn = document.getElementById('runnerStartBtn');
 const fullscreenBtn = document.getElementById('fullscreenBtn');
 const fsQuestion = document.getElementById('fsQuestion');
 const fsActionBtn = document.getElementById('fsActionBtn');
@@ -547,21 +548,23 @@ function generateQuestion() {
   state.traceTrail = [];
   clearTraceBtn.classList.add('hidden');
   recalibBtn.classList.add('hidden');
+  if (runnerStartBtn) runnerStartBtn.classList.add('hidden');
   updateHoldUI(0, 'Menunggu jawaban...');
 
   if (state.mode === 'move_runner') {
     hybridBar.classList.add('hidden');
     holdWrap.classList.remove('hidden');
     recalibBtn.classList.remove('hidden');
+    if (runnerStartBtn) runnerStartBtn.classList.remove('hidden');
     modeLabel.textContent = '🏃‍♂️ Lari, Lompat & Menunduk';
-    questionVisual.textContent = '🪨 Lompat  •  ⚡ Menunduk  •  🌟 Angkat Tangan';
-    questionText.textContent = 'Ayo Bergerak Aktif!';
-    questionHint.textContent = 'Mundur 1.5–2 meter agar badan terlihat, lalu geser kiri/kanan, lompat, dan menunduk!';
-    tipText.textContent = '💡 Lari di tempat untuk mengaktifkan Turbo 2× Bintang! Klik Kalibrasi jika posisi kamera berubah.';
+    questionVisual.textContent = '🚧 Lompat  •  ⬇️ Menunduk  •  🚂 Geser';
+    questionText.textContent = '🙌 Siap Mulai!';
+    questionHint.textContent = 'Berdiri 1,5m di depan kamera, lalu ANGKAT KEDUA TANGAN atau klik ▶️ Mulai Main!';
+    tipText.textContent = '💡 Ambil Magnet 🧲, Perisai 🛡️, & 2× Skor ⚡! Lari di tempat untuk Turbo!';
     runner.reset(state.level, false);
     state.question = {
       type: 'move_runner',
-      spoken: 'Ayo main lari, lompat, dan menunduk! Berdiri tegak sebentar di depan kamera ya!',
+      spoken: 'Ayo main lari, lompat, dan menunduk! Berdiri di depan kamera, lalu angkat kedua tangan untuk mulai!',
     };
     return;
   }
@@ -1042,12 +1045,17 @@ function renderLoop(now) {
     runner.render(ctx, W, H, v.pose, now);
     questionText.textContent = hud.stance;
     questionHint.textContent = hud.cue;
-    updateHoldUI(
-      hud.phase === 'gameover' ? hud.restartPct : hud.runEnergy,
-      hud.phase === 'gameover'
-        ? '🙌 Angkat kedua tangan untuk main lagi...'
-        : `🔥 Energi Lari Turbo: ${hud.runEnergy}%  •  🦘 ${hud.jumps}  •  🧎 ${hud.ducks}`
-    );
+    if (fsActionBtn) {
+      fsActionBtn.textContent = (hud.phase === 'ready' || hud.phase === 'gameover') ? '▶️ Mulai Main' : '🔄 Reset';
+    }
+    const barVal = hud.phase === 'ready' ? hud.startPct : hud.phase === 'gameover' ? hud.restartPct : hud.runEnergy;
+    const barLbl =
+      hud.phase === 'ready'
+        ? '🙌 Angkat kedua tangan (atau klik Mulai Main)...'
+        : hud.phase === 'gameover'
+          ? '🙌 Angkat kedua tangan untuk main lagi...'
+          : `🔥 Energi Lari Turbo: ${hud.runEnergy}%  •  🪙 ${hud.coins}  •  🦘 ${hud.jumps}`;
+    updateHoldUI(barVal, barLbl);
     return;
   }
   syncFullscreenHud();
@@ -1317,9 +1325,18 @@ clearTraceBtn.addEventListener('click', () => {
 recalibBtn.addEventListener('click', () => {
   if (state.mode === 'move_runner') {
     runner.reset(state.level, false);
-    speakID('Kalibrasi ulang! Berdiri tegak sebentar ya!');
+    speakID('Kembali ke posisi siap! Angkat kedua tangan untuk mulai!');
   }
 });
+
+if (runnerStartBtn) {
+  runnerStartBtn.addEventListener('click', () => {
+    if (state.mode === 'move_runner') {
+      ensureAudio();
+      runner.startNow();
+    }
+  });
+}
 
 soundToggle.addEventListener('click', () => {
   state.soundOn = !state.soundOn;
@@ -1361,6 +1378,11 @@ document.querySelectorAll('.level-btn').forEach((btn) => {
 // Init Obstacle Runner instance
 const runner = window.SmartCamRunner.createRunner({
   speak: (txt) => speakID(txt),
+  onBeep: () => playTone(520, 0.12, 'triangle', 0.16, 0),
+  onGo: () => {
+    playTone(784, 0.12, 'triangle', 0.18, 0);
+    playTone(1046, 0.22, 'triangle', 0.20, 0.1);
+  },
   onJump: () => playPopSound(),
   onScore: (pts) => {
     state.score += pts;
@@ -1420,8 +1442,13 @@ if (fsExitBtn) fsExitBtn.addEventListener('click', toggleFullscreen);
 if (fsActionBtn) {
   fsActionBtn.addEventListener('click', () => {
     if (state.mode === 'move_runner') {
-      runner.reset(state.level, false);
-      speakID('Kalibrasi ulang! Berdiri tegak sebentar ya!');
+      ensureAudio();
+      const hud = runner.getHudState();
+      if (hud.phase === 'ready' || hud.phase === 'gameover') {
+        runner.startNow();
+      } else {
+        runner.reset(state.level, false);
+      }
     } else {
       generateQuestion();
       if (state.question && state.question.spoken) speakID(state.question.spoken);
